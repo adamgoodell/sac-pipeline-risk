@@ -1,0 +1,9 @@
+geopandas
+shapely
+pandas
+duckdb
+requests
+psycopg2-binary
+sqlalchemy
+openpyxl
+pyarrow
