@@ -5,5 +5,8 @@ duckdb
 requests
 psycopg2-binary
 sqlalchemy
+geoalchemy2
 openpyxl
 pyarrow
+jupyterlab
+matplotlib

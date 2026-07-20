@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sacramento Pipeline Rupture Consequence Risk</title>
+
+  <!-- ===========================================================
+       MapLibre GL JS (the renderer) and the PMTiles protocol
+       handler. Both load from CDN, no build step. Versions current
+       as of this build (PP3's index.html pinned 4.5.2 / 3.2.0,
+       both now behind).
+       =========================================================== -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css"
+  />
+  <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@4.4.1/dist/pmtiles.js"></script>
+
+  <style>
+    /* ---------- Base layout ---------- */
+    html, body { margin: 0; padding: 0; height: 100%; font-family:
+      -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+
+    /* ---------- Legend (bottom-left card) ---------- */
+    .legend {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      background: rgba(255, 255, 255, 0.96);
+      padding: 12px 14px;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+      font-size: 13px;
+      line-height: 1.4;
+      z-index: 1;
+      max-width: 240px;
+    }
+    .legend h4 { margin: 0 0 2px 0; font-size: 13px; font-weight: 600; }
+    .legend .caption { font-size: 11px; color: #777; margin-bottom: 6px; }
+    .legend .row { display: flex; align-items: center; gap: 8px; }
+    .legend .swatch {
+      width: 14px; height: 14px; display: inline-block; border-radius: 2px;
+    }
+
+    /* ---------- Title bar (top-left) ---------- */
+    .title-bar {
+      position: absolute;
+      top: 24px;
+      left: 24px;
+      background: rgba(255, 255, 255, 0.96);
+      padding: 10px 14px;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+      z-index: 1;
+      max-width: 600px;
+    }
+    .title-bar .title { font-size: 14px; font-weight: 600; }
+    .title-bar .subtitle {
+      margin-top: 4px;
+      font-size: 12px;
+      font-weight: 400;
+      color: #555;
+      line-height: 1.35;
+    }
+
+    /* ---------- Popup content ---------- */
+    .popup h4 { margin: 0 0 4px 0; font-size: 13px; }
+    .popup .score-row { display: flex; justify-content: space-between; gap: 12px; }
+    .popup hr { border: none; border-top: 1px solid #eee; margin: 6px 0; }
+    .popup .note { font-size: 11px; color: #888; margin-top: 4px; }
+
+    /* ---------- Mobile breakpoints ---------- */
+    @media (max-width: 600px) {
+      .legend, .title-bar { left: 12px; right: 12px; max-width: none; }
+      /* Bottom: 64px clears MapLibre's attribution text, which forces
+         itself to always-expanded (not compact) below ~640px width. */
+      .legend { bottom: 64px; font-size: 12px; padding: 10px 12px; }
+      .legend .row { margin-bottom: 1px; }
+      .legend .swatch { width: 12px; height: 12px; }
+      /* Right: 56px clears the top-right zoom control stack. */
+      .title-bar { top: 12px; right: 56px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="title-bar">
+    <div class="title">Sacramento Pipeline Rupture Consequence Risk</div>
+    <div class="subtitle">Composite risk score along 527 chunked segments of the Sacramento-area natural gas pipeline corridor, combining flood exposure, historical incident proximity, population density, and nearby schools/hospitals/care facilities.</div>
+  </div>
+
+  <div class="legend">
+    <h4>Composite Pipeline Risk Score</h4>
+    <div class="caption">Relative risk (0–100), not a raw count. Quintiles of the scored corridor.</div>
+    <div class="row"><span class="swatch" style="background:#fff1a9"></span> &lt; 19</div>
+    <div class="row"><span class="swatch" style="background:#feca66"></span> 19–35</div>
+    <div class="row"><span class="swatch" style="background:#fd8c3c"></span> 35–47</div>
+    <div class="row"><span class="swatch" style="background:#ed2e21"></span> 47–57</div>
+    <div class="row"><span class="swatch" style="background:#b00026"></span> 57+</div>
+  </div>
+
+  <div id="map"></div>
+
+  <script>
+    // =============================================================
+    // STEP 1: Register the PMTiles protocol with MapLibre.
+    // Required so MapLibre knows how to fetch tiles from a single
+    // .pmtiles URL using HTTP range requests.
+    // =============================================================
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+
+    // =============================================================
+    // STEP 2: Initialize the map.
+    // The style object below uses Protomaps' free vector basemap
+    // for context, same choice as PP3.
+    // =============================================================
+    const map = new maplibregl.Map({
+      container: "map",
+      style: "https://tiles.openfreemap.org/styles/positron",
+      // Compact attribution (icon that expands on click) instead of the
+      // full text string, which is long enough to collide with our
+      // bottom-left legend on narrow screens.
+      attributionControl: { compact: true },
+      // Fit to the data's actual bounds (from `pmtiles show`) instead of a
+      // hardcoded center/zoom, so the initial view is tight to the
+      // Sacramento corridor regardless of screen size.
+      bounds: [
+        [-121.56463267, 38.39997933],
+        [-121.33204972, 38.71911312],
+      ],
+      fitBoundsOptions: { padding: 40 },
+      // Tile minzoom is 8 (see docs/pipeline_chunks_scored.pmtiles build
+      // notes): the corridor is a narrow, elongated shape spanning a
+      // ~20x35km bbox, closer to PP3's tighter city-scale range (-Z10)
+      // than the R3.3 default's -Z6 "regional" range -- at -Z6 the
+      // buffered chunks would be sub-pixel slivers. -Z8 was chosen as a
+      // middle ground: shallow enough that zooming out from the initial
+      // bounds-fit view doesn't immediately drop the layer, but not so
+      // shallow that the narrow polygons render as noise.
+      maxZoom: 18,
+      minZoom: 8,
+    });
+
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+    // =============================================================
+    // STEP 3: When the basemap finishes loading, add the data.
+    // =============================================================
+    const RISK_DATA_URL = "pipeline_chunks_scored.pmtiles";
+
+    map.on("load", () => {
+      // Add the PMTiles source. The "pmtiles://" prefix tells
+      // MapLibre to use the registered protocol.
+      map.addSource("pipeline-risk", {
+        type: "vector",
+        url: "pmtiles://" + RISK_DATA_URL,
+        attribution: "EIA, FEMA, PHMSA, US Census, CDE, CHHS",
+      });
+
+      // Graduated color expression, quintiles of
+      // composite_B_likelihood_x_consequence (the confirmed Phase 3
+      // weighting scheme, not composite_A_equal) -- same breaks as the
+      // legend above. Shared between the base line and the hover
+      // highlight below, so the highlight reads as "this segment's own
+      // color, brightened," not an unrelated color.
+      const RISK_COLOR_EXPR = [
+        "step",
+        ["get", "composite_B_likelihood_x_consequence"],
+        "#fff1a9",
+        19, "#feca66",
+        35, "#fd8c3c",
+        47, "#ed2e21",
+        57, "#b00026"
+      ];
+
+      // Styled line layer. "source-layer" must match the layer name
+      // set by tippecanoe's -l flag (confirmed via `pmtiles show`).
+      //
+      // Rendered as a line along each chunk's centerline, not as its
+      // 250m-radius buffer polygon. The buffer polygon is still the
+      // analysis unit (used for every spatial join, see Methodology),
+      // but drawing it directly overlapped visibly with its neighbors:
+      // a 250m buffer around a 250m-long chunk extends well past the
+      // midpoint of the adjacent chunk on both sides, so consecutive
+      // buffer polygons overlap by roughly half their area. MapLibre
+      // doesn't dissolve overlapping fills from the same layer, so
+      // that overlap rendered as visible seams. A line keyed to the
+      // same per-chunk score avoids the problem entirely.
+      map.addLayer({
+        id: "pipeline-risk-line",
+        type: "line",
+        source: "pipeline-risk",
+        "source-layer": "pipeline_chunks_scored",
+        layout: {
+          "line-cap": "round",
+          "line-join": "round"
+        },
+        paint: {
+          "line-color": RISK_COLOR_EXPR,
+          "line-width": [
+            "interpolate", ["linear"], ["zoom"],
+            8, 2,
+            14, 8
+          ]
+        }
+      });
+
+      // Wider, invisible line underneath to make the thin corridor
+      // easier to hover/click at low zoom without widening what's
+      // actually drawn.
+      map.addLayer({
+        id: "pipeline-risk-hit-target",
+        type: "line",
+        source: "pipeline-risk",
+        "source-layer": "pipeline_chunks_scored",
+        paint: {
+          "line-color": "#000000",
+          "line-opacity": 0,
+          "line-width": 16
+        }
+      }, "pipeline-risk-line");
+
+      // Highlight overlay for the currently-hovered chunk. A plain
+      // GeoJSON source updated on mousemove, not MapLibre's
+      // feature-state mechanism: tippecanoe warned at build time that
+      // chunk_id ("21089_65") isn't a valid numeric feature id, so the
+      // vector tiles carry no usable id for setFeatureState to key off.
+      // Swapping this source's single feature in and out is a plain,
+      // reliable substitute.
+      //
+      // Two layers, not one: a wide, semi-opaque white halo underneath
+      // for a soft glow, then the segment's own risk color (same
+      // RISK_COLOR_EXPR as the base line) redrawn on top at full
+      // opacity and a bit wider than the base line, so hovering reads
+      // as "this segment's real color, brightened," not a highlight in
+      // an unrelated color.
+      map.addSource("pipeline-risk-hover", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "pipeline-risk-hover-halo",
+        type: "line",
+        source: "pipeline-risk-hover",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#ffffff",
+          "line-width": [
+            "interpolate", ["linear"], ["zoom"],
+            8, 6,
+            14, 16
+          ],
+          "line-opacity": 0.6
+        }
+      });
+      map.addLayer({
+        id: "pipeline-risk-hover-line",
+        type: "line",
+        source: "pipeline-risk-hover",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": RISK_COLOR_EXPR,
+          "line-width": [
+            "interpolate", ["linear"], ["zoom"],
+            8, 3,
+            14, 10
+          ],
+          "line-opacity": 1
+        }
+      });
+
+      // =============================================================
+      // STEP 4: Hover and click interactions.
+      // =============================================================
+      // Single reusable popup, shown on hover and moved with the cursor
+      // rather than created fresh per event. closeButton/closeOnClick are
+      // both off since nothing here is meant to be dismissed by hand, it
+      // just follows the mouse and disappears on mouseleave.
+      const hoverPopup = new maplibregl.Popup({
+        closeButton: false,
+        closeOnClick: false,
+        maxWidth: "280px",
+      });
+
+      const hoverSource = () => map.getSource("pipeline-risk-hover");
+      let hoveredChunkId = null;
+
+      map.on("mouseenter", "pipeline-risk-hit-target", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+
+      map.on("mousemove", "pipeline-risk-hit-target", (e) => {
+        const feature = e.features[0];
+        const p = feature.properties;
+
+        if (p.chunk_id !== hoveredChunkId) {
+          hoveredChunkId = p.chunk_id;
+          hoverSource().setData({
+            type: "FeatureCollection",
+            features: [{ type: "Feature", geometry: feature.geometry, properties: p }],
+          });
+        }
+
+        const fmt = (v) => Number(v).toFixed(1);
+        const html = `
+          <div class="popup" style="min-width: 220px;">
+            <h4>Chunk ${p.chunk_id}</h4>
+            <div class="score-row"><strong>Composite risk score</strong><strong>${fmt(p.composite_B_likelihood_x_consequence)}</strong></div>
+            <hr />
+            <div class="score-row"><span>Flood exposure</span><span>${fmt(p.flood_score)}</span></div>
+            <div class="score-row"><span>Incident history</span><span>${fmt(p.incident_score)}</span></div>
+            <div class="score-row"><span>Population density</span><span>${fmt(p.population_score)}</span></div>
+            <div class="score-row"><span>Nearby sites</span><span>${fmt(p.sites_score)}</span></div>
+            <hr />
+            <div>Nearest site: <strong>${p.nearest_site_type || "n/a"}</strong>, ${fmt(p.nearest_site_m)}m away</div>
+            <div>In FEMA flood zone (SFHA): <strong>${p.in_sfha ? "Yes" : "No"}</strong></div>
+            <div class="note">Component scores are each 0–100; the composite weights likelihood × consequence (see project README).</div>
+          </div>
+        `;
+        hoverPopup.setLngLat(e.lngLat).setHTML(html).addTo(map);
+      });
+
+      map.on("mouseleave", "pipeline-risk-hit-target", () => {
+        map.getCanvas().style.cursor = "";
+        hoverPopup.remove();
+        hoveredChunkId = null;
+        hoverSource().setData({ type: "FeatureCollection", features: [] });
+      });
+    });
+  </script>
+</body>
+</html>
