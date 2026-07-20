@@ -1,6 +1,6 @@
 # Sacramento Pipeline Rupture Consequence Risk
 
-🗺️ **[LIVE URL PENDING: not yet deployed]**
+🗺️ **[Live demo](https://adamgoodell.github.io/sac-pipeline-risk/)**
 
 This project scores 527 segments of Sacramento's natural gas transmission pipeline corridor by rupture *consequence* risk. That means not just where the pipeline is, but where a rupture would do the most damage. It combines flood-zone crossings, historical incident proximity, population density, and distance to schools/hospitals into a single 0–100 score per 250-meter chunk. The result renders as an interactive map.
 
@@ -80,7 +80,7 @@ Every one of the top 5 chunks combines a near-total flood-zone crossing with a s
 - **Visualization.** `tippecanoe` → PMTiles → MapLibre GL JS, static hosted. Chosen over a Postgres-backed vector tile server because the entire output is 527 small, pre-aggregated features (0.55MB as a single `.pmtiles` file). Running a tile server for that would mean paying an operational cost for a problem this small doesn't have.
 - **Hosting.** GitHub Pages, static files only.
 
-Total monthly cost: **$0**. Total servers running in production: **0**. (A local PostGIS Docker container was used to build the analysis, but nothing runs server-side once the map is deployed; the live site is a static HTML page and a single `.pmtiles` file. Reasonably confident this holds given the current stack; flagging rather than asserting outright since deployment itself hasn't happened yet.)
+Total monthly cost: **$0**. Total servers running in production: **0**. A local PostGIS Docker container was used to build the analysis, but nothing runs server-side once the map is deployed; the live site is a static HTML page and a single `.pmtiles` file served directly by GitHub Pages.
 
 The stack optimizes for "fully scriptable and reproducible from source data to map," not for the tool an actual GIS role would use day to day. ArcGIS Pro was deliberately not used anywhere, even though that's plausibly the primary tool at the target job, in favor of keeping every step runnable from a script. The corridor-chunk unit of analysis (see Methodology) was chosen over a coarser areal unit (block group, hex grid) specifically to preserve point-level findings like the 20m-school distance, at the cost of a less "typical" GIS deliverable shape.
 
@@ -92,7 +92,7 @@ This needs more than three commands. Per the portfolio guidance, the honest move
 
 Requires Python 3.9+, a running PostGIS 3.x instance, Node (for `npx http-server`), and `tippecanoe` if rebuilding the map tiles.
 
-    git clone https://github.com/{your-username}/sac-pipeline-risk.git
+    git clone https://github.com/adamgoodell/sac-pipeline-risk.git
     cd sac-pipeline-risk
     python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 
