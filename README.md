@@ -82,7 +82,7 @@ Every one of the top 5 chunks combines a near-total flood-zone crossing with a s
 
 Total monthly cost: **$0**. Total servers running in production: **0**. A local PostGIS Docker container was used to build the analysis, but nothing runs server-side once the map is deployed; the live site is a static HTML page and a single `.pmtiles` file served directly by GitHub Pages.
 
-The stack optimizes for "fully scriptable and reproducible from source data to map," not for the tool an actual GIS role would use day to day. ArcGIS Pro was deliberately not used anywhere, even though that's plausibly the primary tool at the target job, in favor of keeping every step runnable from a script. The corridor-chunk unit of analysis (see Methodology) was chosen over a coarser areal unit (block group, hex grid) specifically to preserve point-level findings like the 20m-school distance, at the cost of a less "typical" GIS deliverable shape.
+The stack optimizes for "fully scriptable and reproducible from source data to map," not for the tool an actual GIS role would use day to day. The corridor-chunk unit of analysis (see Methodology) was chosen over a coarser areal unit (block group, hex grid) specifically to preserve point-level findings like the 20m-school distance, at the cost of a less "typical" GIS deliverable shape.
 
 ---
 
